@@ -1,0 +1,121 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>J.A.R.V.I.S.</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#050b16;color:#d9edff;
+ font-family:Arial,sans-serif;
+ min-height:100vh;display:flex;
+ align-items:center;justify-content:center;
+}
+.app{width:100%;max-width:800px;padding:25px;text-align:center}
+.top{display:flex;justify-content:space-between}
+.logo{color:#66cfff;letter-spacing:4px;font-weight:bold}
+.status{color:#62e5b2;font-size:12px}
+.clock{margin-top:55px;color:#85a9c9}
+h1{letter-spacing:9px;font-size:38px}
+.sub{font-size:11px;color:#7896b5;letter-spacing:2px}
+.reactor{
+ width:190px;height:190px;border:2px solid #36baff;
+ border-radius:50%;margin:40px auto;
+ display:grid;place-items:center;
+ box-shadow:0 0 25px #168bff,inset 0 0 25px #168bff;
+ animation:pulse 3s infinite;
+}
+.core{
+ width:100px;height:100px;border-radius:50%;
+ background:radial-gradient(#c6f7ff,#0783c8,#071a36);
+ box-shadow:0 0 35px #35baff;
+}
+@keyframes pulse{50%{box-shadow:0 0 50px #168bff}}
+#reply{min-height:30px;color:#8edcff;margin:25px 0}
+.controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+input{
+ padding:14px;background:#0c1b2e;color:white;
+ border:1px solid #245477;border-radius:10px;
+ width:min(100%,400px)
+}
+button{
+ padding:13px 20px;background:#102b46;
+ color:#8cdbff;border:1px solid #267cb1;
+ border-radius:10px;cursor:pointer
+}
+.bottom{margin-top:50px;color:#45627e;font-size:11px}
+</style>
+</head>
+<body>
+<div class="app">
+ <div class="top">
+  <div class="logo">J.A.R.V.I.S.</div>
+  <div class="status">● SYSTEM ONLINE</div>
+ </div>
+ <div class="clock" id="clock"></div>
+ <h1>JARVIS</h1>
+ <div class="sub">PERSONAL AI ASSISTANT</div>
+ <div class="reactor"><div class="core"></div></div>
+ <div id="reply">Good day, Sir. Awaiting your command.</div>
+ <div class="controls">
+  <input id="command" placeholder="Enter your command, Sir...">
+  <button onclick="send()">SEND</button>
+  <button onclick="listen()">🎙 VOICE</button>
+ </div>
+ <div class="bottom">CREATED FOR TONY STARK · VERSION 0.1</div>
+</div>
+<script>
+function clock(){
+ document.getElementById("clock").textContent=
+ new Date().toLocaleTimeString();
+}
+setInterval(clock,1000);clock();
+
+function speak(text){
+ if(!window.speechSynthesis)return;
+ speechSynthesis.cancel();
+ let msg=new SpeechSynthesisUtterance(text);
+ msg.lang="en-US";
+ speechSynthesis.speak(msg);
+}
+function send(){
+ let el=document.getElementById("command");
+ let text=el.value.trim();
+ if(!text)return;
+ let reply="Command received, Sir. AI brain is coming soon.";
+ if(/youtube/i.test(text)){
+  window.open("https://youtube.com","_blank");
+  reply="Opening YouTube, Sir.";
+ }else if(/google|chrome/i.test(text)){
+  window.open("https://google.com","_blank");
+  reply="Opening Google, Sir.";
+ }else if(/salom|hello|hi/i.test(text)){
+  reply="Hello, Sir. How can I help you?";
+ }
+ document.getElementById("reply").textContent=reply;
+ speak(reply);
+ el.value="";
+}
+function listen(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){
+  document.getElementById("reply").textContent=
+  "Voice recognition is unavailable in this browser.";
+  return;
+ }
+ let rec=new SR();
+ rec.lang="uz-UZ";
+ rec.onresult=e=>{
+  document.getElementById("command").value=
+  e.results[0][0].transcript;
+  send();
+ };
+ rec.onerror=()=>document.getElementById("reply").textContent=
+ "Microphone error. Check browser permissions.";
+ rec.start();
+}
+</script>
+</body>
+</html>
