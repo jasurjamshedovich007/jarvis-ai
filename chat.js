@@ -1,70 +1,120 @@
 
-exports.handler = async (event) => {
-  if (event.httpMethod !== "POST") {
-    return {
-      statusCode: 405,
-      body: JSON.stringify({ error: "Method not allowed" })
-    };
-  }
+const chat = document.getElementById("chat");
+const input = document.getElementById("message");
+const statusText = document.getElementById("status");
+const sendBtn = document.getElementById("send");
+
+function addMessage(text, type) {
+  const div = document.createElement("div");
+  div.className = "msg " + type;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+
+  speechSynthesis.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "uz-UZ";
+  speechSynthesis.speak(utterance);
+}
+
+async function askJarvis(message) {
+  if (!message.trim()) return;
+
+  addMessage(message, "user");
+  input.value = "";
+  sendBtn.disabled = true;
+  statusText.textContent = "JARVIS THINKING...";
 
   try {
-    const { message } = JSON.parse(event.body || "{}");
-    if (!message || typeof message !== "string") {
-      return {
-        statusCode: 400,
-        body: JSON.stringify({ error: "Message is required" })
-      };
+    const response = await fetch("/.netlify/functions/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ message })
+    });
+
+    const raw = await response.text();
+    let data;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error(
+        "Server JSON emas, boshqa javob qaytardi. HTTP: " +
+        response.status
+      );
     }
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return {
-        statusCode: 500,
-        body: JSON.stringify({ error: "AI key is not configured" })
-      };
-    }
-
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: "You are JARVIS, a helpful AI assistant. Reply in the same language as the user. Be clear and concise.\n\nUser: " + message
-            }]
-          }]
-        })
-      }
-    );
-
-    const data = await response.json();
 
     if (!response.ok) {
-      return {
-        statusCode: response.status,
-        body: JSON.stringify({ error: "AI service error", details: data })
-      };
+      throw new Error(
+        (data.error || "AI service error") +
+        ": " +
+        (data.details || "Tafsilot yo'q") +
+        " (HTTP " + response.status + ")"
+      );
     }
 
-    const reply =
-      data.candidates?.[0]?.content?.parts
-        ?.map(part => part.text || "")
-        .join("") || "I could not generate a response.";
+    addMessage(data.reply, "ai");
+    speak(data.reply);
+    statusText.textContent = "SYSTEM ONLINE";
 
-    return {
-      statusCode: 200,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reply })
-    };
   } catch (error) {
-    return {
-      statusCode: 500,
-      body: JSON.stringify({ error: "Server error" })
-    };
+    addMessage("Xatolik: " + error.message, "ai");
+    statusText.textContent = "CONNECTION ERROR";
+
+  } finally {
+    sendBtn.disabled = false;
   }
-};
+}
+
+sendBtn.addEventListener("click", () => {
+  askJarvis(input.value);
+});
+
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    askJarvis(input.value);
+  }
+});
+
+document.getElementById("voice").addEventListener("click", () => {
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    addMessage("Bu brauzer ovozli tanishni qo'llamaydi.", "ai");
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
+  recognition.lang = "uz-UZ";
+  recognition.interimResults = false;
+
+  recognition.onstart = () => {
+    statusText.textContent = "LISTENING...";
+  };
+
+  recognition.onresult = event => {
+    askJarvis(event.results[0][0].transcript);
+  };
+
+  recognition.onerror = event => {
+    statusText.textContent = "VOICE ERROR";
+    addMessage("Ovoz xatosi: " + event.error, "ai");
+  };
+
+  recognition.onend = () => {
+    if (statusText.textContent === "LISTENING...") {
+      statusText.textContent = "SYSTEM ONLINE";
+    }
+  };
+
+  recognition.start();
+});
