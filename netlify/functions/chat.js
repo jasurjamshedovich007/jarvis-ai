@@ -1,104 +1,120 @@
 
-exports.handler = async (event) => {
-  const headers = {
-    "Content-Type": "application/json"
-  };
+const chat = document.getElementById("chat");
+const input = document.getElementById("message");
+const statusText = document.getElementById("status");
+const sendBtn = document.getElementById("send");
 
-  const result = (statusCode, data) => ({
-    statusCode,
-    headers,
-    body: JSON.stringify(data)
-  });
+function addMessage(text, type) {
+  const div = document.createElement("div");
+  div.className = "msg " + type;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
 
-  if (event.httpMethod !== "POST") {
-    return result(405, { error: "Method not allowed" });
-  }
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+
+  speechSynthesis.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "uz-UZ";
+  speechSynthesis.speak(utterance);
+}
+
+async function askJarvis(message) {
+  if (!message.trim()) return;
+
+  addMessage(message, "user");
+  input.value = "";
+  sendBtn.disabled = true;
+  statusText.textContent = "JARVIS THINKING...";
 
   try {
-    const { message } = JSON.parse(event.body || "{}");
-    const apiKey = process.env.GEMINI_API_KEY;
+    const response = await fetch("/.netlify/functions/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ message })
+    });
 
-    if (!apiKey) {
-      return result(500, {
-        error: "GEMINI_API_KEY sozlanmagan."
-      });
+    const raw = await response.text();
+    let data;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error(
+        "Server JSON emas, boshqa javob qaytardi. HTTP: " +
+        response.status
+      );
     }
-
-    if (!message || typeof message !== "string") {
-      return result(400, {
-        error: "Xabar bo'sh."
-      });
-    }
-
-    const systemPrompt = `
-Sen JARVIS nomli shaxsiy AI yordamchisan.
-
-TIL VA USLUB:
-- Foydalanuvchi o'zbekcha yozsa, o'zbekcha javob ber.
-- Ravon, tabiiy, zamonaviy o'zbek tilida gapir.
-- Toshkentdagi kundalik suhbat uslubiga yaqin bo'l.
-- Juda rasmiy, kitobiy yoki sun'iy gapirma.
-- "Siz" yoki "sen" murojaatini suhbat uslubiga mos tanla.
-- Inglizcha yozilsa, inglizcha javob ber.
-- Ruscha yozilsa, ruscha javob ber.
-- O'zbekcha va inglizcha so'zlarni sababsiz aralashtirma.
-
-XARAKTER:
-- O'zingni JARVIS deb tanishtir.
-- Aqlli, xotirjam va aniq javob ber.
-- Keraksiz uzun gaplardan qoch.
-- Hazilni tushun va vaziyatga mos hazillash.
-- Savolga to'g'ridan-to'g'ri javob ber.
-- Bilmagan narsangni to'qib chiqarma.
-- Foydalanuvchiga hurmat bilan munosabatda bo'l.
-`;
-
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemPrompt }]
-          },
-          contents: [{
-            role: "user",
-            parts: [{ text: message }]
-          }]
-        })
-      }
-    );
-
-    const data = await response.json();
 
     if (!response.ok) {
-      return result(502, {
-        error: "Google AI xatoligi",
-        details: data.error?.message || "Noma'lum xatolik"
-      });
+      throw new Error(
+        (data.error || "AI service error") +
+        ": " +
+        (data.details || "Tafsilot yo'q") +
+        " (HTTP " + response.status + ")"
+      );
     }
 
-    const reply = data.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || "")
-      .join("")
-      .trim();
-
-    if (!reply) {
-      return result(502, {
-        error: "AI javob qaytarmadi."
-      });
-    }
-
-    return result(200, { reply });
+    addMessage(data.reply, "ai");
+    speak(data.reply);
+    statusText.textContent = "SYSTEM ONLINE";
 
   } catch (error) {
-    return result(500, {
-      error: "Server xatoligi",
-      details: error.message
-    });
+    addMessage("Xatolik: " + error.message, "ai");
+    statusText.textContent = "CONNECTION ERROR";
+
+  } finally {
+    sendBtn.disabled = false;
   }
-};
+}
+
+sendBtn.addEventListener("click", () => {
+  askJarvis(input.value);
+});
+
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    askJarvis(input.value);
+  }
+});
+
+document.getElementById("voice").addEventListener("click", () => {
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    addMessage("Bu brauzer ovozli tanishni qo'llamaydi.", "ai");
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
+  recognition.lang = "uz-UZ";
+  recognition.interimResults = false;
+
+  recognition.onstart = () => {
+    statusText.textContent = "LISTENING...";
+  };
+
+  recognition.onresult = event => {
+    askJarvis(event.results[0][0].transcript);
+  };
+
+  recognition.onerror = event => {
+    statusText.textContent = "VOICE ERROR";
+    addMessage("Ovoz xatosi: " + event.error, "ai");
+  };
+
+  recognition.onend = () => {
+    if (statusText.textContent === "LISTENING...") {
+      statusText.textContent = "SYSTEM ONLINE";
+    }
+  };
+
+  recognition.start();
+});
